@@ -30,7 +30,6 @@ type Servico = {
 };
 type Peca = {
   nome: string;
-  servico: string;
   descricao: string;
   quantidade: number;
 };
@@ -45,10 +44,11 @@ const App: React.FC = () => {
   const [pecas, setPecas] = useState<Peca[]>([]);
   const [pecaAtual, setPecaAtual] = useState<Peca>({
     nome: '',
-    servico: '',
     descricao: '',
     quantidade: 1,
   });
+  const [ajusteMarcadoCliente, setAjusteMarcadoCliente] = useState(false);
+  const [ajusteFeitoLoja, setAjusteFeitoLoja] = useState(false);
 
   const handleServicoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -75,9 +75,9 @@ const App: React.FC = () => {
     setPecaAtual({ ...pecaAtual, [e.target.name]: e.target.value });
   };
   const adicionarPeca = () => {
-    if (!pecaAtual.nome || !pecaAtual.servico) return;
+    if (!pecaAtual.nome) return;
     setPecas([...pecas, { ...pecaAtual, quantidade: Number(pecaAtual.quantidade) }]);
-    setPecaAtual({ nome: '', servico: '', descricao: '', quantidade: 1 });
+    setPecaAtual({ nome: '', descricao: '', quantidade: 1 });
   };
   const editarPeca = (idx: number) => {
     setPecaAtual(pecas[idx]);
@@ -89,8 +89,37 @@ const App: React.FC = () => {
   const limparFormulario = () => {
     setServico({ cliente: '', telefone: '', dataRecebimento: '', dataEntrega: '' });
     setPecas([]);
-    setPecaAtual({ nome: '', servico: '', descricao: '', quantidade: 1 });
+    setPecaAtual({ nome: '', descricao: '', quantidade: 1 });
+    setAjusteMarcadoCliente(false);
+    setAjusteFeitoLoja(false);
   };
+  const observacoesAjuste = [
+    ajusteMarcadoCliente ? 'ajuste marcado pelo cliente' : '',
+    ajusteFeitoLoja ? 'ajuste marcado na loja' : '',
+  ].filter(Boolean).join(' e ');
+  const textoObservacaoAjuste = observacoesAjuste ? `Obs: ${observacoesAjuste}` : '';
+  const numeroWhatsApp = servico.telefone.replace(/\D/g, '');
+  const numeroComCodigoPais = numeroWhatsApp.startsWith('55') ? numeroWhatsApp : `55${numeroWhatsApp}`;
+  const listaPecas = pecas
+    .map(peca => `- ${peca.nome}${peca.descricao ? `: ${peca.descricao}` : ''} (quantidade: ${peca.quantidade})`)
+    .join('\n');
+  const mensagemWhatsApp = [
+    `Olá${servico.cliente ? `, ${servico.cliente}` : ''}!`,
+    '',
+    'Recebemos suas peças para serviço.',
+    `Data de recebimento: ${formatarDataBR(servico.dataRecebimento)}`,
+    `Data prevista para entrega: ${formatarDataBR(servico.dataEntrega)}`,
+    '',
+    ...(textoObservacaoAjuste ? [textoObservacaoAjuste, ''] : []),
+    'Peças deixadas:',
+    listaPecas,
+  ].join('\n');
+  const whatsappUrl = `https://wa.me/${numeroComCodigoPais}?text=${encodeURIComponent(mensagemWhatsApp)}`;
+  const whatsappDesabilitado =
+    numeroWhatsApp.length < 10 ||
+    !servico.dataRecebimento ||
+    !servico.dataEntrega ||
+    pecas.length === 0;
   const imprimirPDF = () => {
     // Gerar o PDF com as informações do formulário e peças
     const doc = new jsPDF();
@@ -125,12 +154,16 @@ const App: React.FC = () => {
         doc.text(`Entrega: ${formatarDataBR(servico.dataEntrega)}`, 15, baseY + 24);
         // Caixa de informações das peças (borda arredondada)
         const pecasBoxY = baseY + 32;
-        let pecasBoxHeight = Math.max(12, pecas.length * 10 + 20);
+        const pecasBoxHeight = Math.max(60, pecas.length * 10 + 58);
         doc.roundedRect(10, pecasBoxY, 190, pecasBoxHeight, 6, 6);
-        doc.text('Peças:', 15, pecasBoxY + 10);
-        let y = pecasBoxY + 18;
+        if (textoObservacaoAjuste) {
+          doc.text(textoObservacaoAjuste, 15, pecasBoxY + 10);
+        }
+        const pecasHeadingY = pecasBoxY + (textoObservacaoAjuste ? 20 : 10);
+        doc.text('Peças:', 15, pecasHeadingY);
+        let y = pecasHeadingY + 8;
         pecas.forEach((peca, idx) => {
-          const textoLinha = `${idx + 1}. ${peca.nome} - ${peca.servico} - ${peca.descricao} (Qtd: ${peca.quantidade})`;
+          const textoLinha = `${idx + 1}. ${peca.nome} - ${peca.descricao} (Qtd: ${peca.quantidade})`;
           const linhasQuebradasList = doc.splitTextToSize(textoLinha, 175);
           linhasQuebradasList.forEach((linha: string) => {
             doc.text(linha, 15, y);
@@ -154,7 +187,7 @@ const App: React.FC = () => {
       // Calcular altura total de UMA via
       const baseY = 30;
       const pecasBoxY = baseY + 32;
-      const pecasBoxHeight = Math.max(12, pecas.length * 10 + 10);
+      const pecasBoxHeight = Math.max(60, pecas.length * 10 + 58);
       const assinaturaY = pecasBoxY + pecasBoxHeight + 16;
       const viaHeight = assinaturaY + 20; // margem extra
 
@@ -237,13 +270,14 @@ const App: React.FC = () => {
                   </label>
                   <br />
                   <label>
-                    Telefone:
+                    WhatsApp do Cliente:
                     <input
                       type="tel"
                       name="telefone"
                       value={servico.telefone}
                       onChange={handleServicoChange}
                       placeholder="(99) 99999-9999"
+                      aria-label="WhatsApp do Cliente"
                     />
                   </label>
                   <br />
@@ -281,17 +315,6 @@ const App: React.FC = () => {
                   </label>
                   <br />
                   <label>
-                    Serviço:
-                    <input
-                      type="text"
-                      name="servico"
-                      value={pecaAtual.servico}
-                      onChange={handlePecaChange}
-                      placeholder="Ex: Costura, Bainha, Reparo..."
-                    />
-                  </label>
-                  <br />
-                  <label>
                     Descrição:
                     <textarea
                       name="descricao"
@@ -313,27 +336,73 @@ const App: React.FC = () => {
                     />
                   </label>
                 </div>
-                <button
-                  type="button"
-                  onClick={adicionarPeca}
-                  style={{ padding: '10px 20px', fontSize: 16, marginRight: 10 }}
-                >
-                  Adicionar Peça
-                </button>
-                <button
-                  type="button"
-                  onClick={limparFormulario}
-                  style={{ padding: '10px 20px', fontSize: 16, marginRight: 10, backgroundColor: '#f44336', color: '#fff' }}
-                >
-                  Limpar Formulário
-                </button>
-                <button
-                  type="button"
-                  onClick={imprimirPDF}
-                  style={{ padding: '10px 20px', fontSize: 16, backgroundColor: '#4caf50', color: '#fff' }}
-                >
-                  Imprimir PDF
-                </button>
+                <div style={{ border: '2px solid #ccc', borderRadius: 8, padding: 20, marginBottom: 24, background: '#fafbfc' }}>
+                  <h2 style={{ marginTop: 0, color: '#007bff', fontSize: '1.1rem' }}>Ajustes do Orçamento</h2>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={ajusteMarcadoCliente}
+                      onChange={e => setAjusteMarcadoCliente(e.target.checked)}
+                    />
+                    Ajuste marcado pelo cliente
+                  </label>
+                  <br />
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={ajusteFeitoLoja}
+                      onChange={e => setAjusteFeitoLoja(e.target.checked)}
+                    />
+                    Ajuste feito na loja
+                  </label>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginTop: 20 }}>
+                  <button
+                    type="button"
+                    onClick={adicionarPeca}
+                    style={{ padding: '10px 20px', fontSize: 16 }}
+                  >
+                    Adicionar Peça
+                  </button>
+                  <button
+                    type="button"
+                    onClick={limparFormulario}
+                    style={{ padding: '10px 20px', fontSize: 16, backgroundColor: '#f44336', color: '#fff' }}
+                  >
+                    Limpar Formulário
+                  </button>
+                  <button
+                    type="button"
+                    onClick={imprimirPDF}
+                    style={{ padding: '10px 20px', fontSize: 16, backgroundColor: '#4caf50', color: '#fff' }}
+                  >
+                    Imprimir PDF
+                  </button>
+                  <a
+                    href={whatsappDesabilitado ? undefined : whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-disabled={whatsappDesabilitado}
+                    tabIndex={whatsappDesabilitado ? -1 : 0}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      padding: '10px 20px',
+                      fontSize: 16,
+                      backgroundColor: whatsappDesabilitado ? '#a5d6b7' : '#25D366',
+                      color: '#fff',
+                      borderRadius: 8,
+                      textDecoration: 'none',
+                      fontWeight: 600,
+                      cursor: whatsappDesabilitado ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    Enviar mensagem pelo WhatsApp
+                  </a>
+                </div>
+                <p style={{ marginTop: 8 }}>
+                  Para enviar, informe o WhatsApp do cliente, as datas de recebimento e entrega e adicione ao menos uma peça.
+                </p>
                 <hr style={{ margin: '32px 0' }} />
                 <h3>Peças adicionadas</h3>
                 {pecas.length === 0 ? (
@@ -343,7 +412,7 @@ const App: React.FC = () => {
                     {pecas.map((peca, idx) => (
                       <li key={idx} style={{ marginBottom: '12px', padding: '10px', border: '1px solid #ddd', borderRadius: '4px' }}>
                         <div style={{ marginBottom: '8px', wordWrap: 'break-word', wordBreak: 'break-word', overflowWrap: 'break-word' }}>
-                          <strong>{peca.nome}</strong> - {peca.servico} - {peca.descricao} (Qtd: {peca.quantidade})
+                          <strong>{peca.nome}</strong> - {peca.descricao} (Qtd: {peca.quantidade})
                         </div>
                         <div style={{ display: 'flex', gap: '8px' }}>
                           <button
