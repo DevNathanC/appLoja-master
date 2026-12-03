@@ -54,6 +54,49 @@ const Caixa: React.FC = () => {
   const [novaMetaDiaria, setNovaMetaDiaria] = useState('');
   const [novaMetaSemanal, setNovaMetaSemanal] = useState('');
   const [novaMetaMensal, setNovaMetaMensal] = useState('');
+  const [modoProprietaria, setModoProprietaria] = useState(false);
+  const [pinProprietariaHash, setPinProprietariaHash] = useState(() => localStorage.getItem('pinCaixaHash') || '');
+  const [modalPin, setModalPin] = useState<'configurar' | 'acessar' | null>(null);
+  const [pinDigitado, setPinDigitado] = useState('');
+  const [erroPin, setErroPin] = useState('');
+
+  const abrirAcessoProprietaria = () => {
+    setPinDigitado('');
+    setErroPin('');
+    setModalPin(pinProprietariaHash ? 'acessar' : 'configurar');
+  };
+
+  const hashPin = async (pin: string) => {
+    const bytes = new TextEncoder().encode(pin);
+    const hash = await window.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+  };
+
+  const confirmarPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(pinDigitado)) {
+      setErroPin('Digite um PIN numérico de 6 dígitos.');
+      return;
+    }
+
+    try {
+      const hashDigitado = await hashPin(pinDigitado);
+      if (modalPin === 'configurar') {
+        localStorage.setItem('pinCaixaHash', hashDigitado);
+        setPinProprietariaHash(hashDigitado);
+        setModoProprietaria(true);
+        setModalPin(null);
+      } else if (hashDigitado === pinProprietariaHash) {
+        setModoProprietaria(true);
+        setModalPin(null);
+      } else {
+        setErroPin('PIN incorreto.');
+      }
+    } catch (error) {
+      console.error('Não foi possível verificar o PIN da proprietária.', error);
+      setErroPin('Não foi possível verificar o PIN neste navegador.');
+    }
+  };
 
   const handleChangeEntrada = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
@@ -649,9 +692,57 @@ const Caixa: React.FC = () => {
 
   return (
     <div style={{ padding: 24 }}>
-      <h1 style={{ textAlign: 'left', marginBottom: 32, fontSize: '2.5rem', fontWeight: 'bold' }}>Controle de Caixa</h1>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+        <h1 style={{ textAlign: 'left', marginBottom: 32, fontSize: '2.5rem', fontWeight: 'bold' }}>Controle de Caixa</h1>
+        <button
+          type="button"
+          onClick={modoProprietaria ? () => setModoProprietaria(false) : abrirAcessoProprietaria}
+          style={{ padding: '10px 20px', fontSize: 16, background: modoProprietaria ? '#757575' : '#673ab7', color: '#fff' }}
+        >
+          {modoProprietaria ? 'Ocultar totais' : pinProprietariaHash ? 'Acesso da proprietária' : 'Configurar PIN da proprietária'}
+        </button>
+      </div>
+      {!modoProprietaria && !pinProprietariaHash && (
+        <p style={{ margin: '0 0 16px', color: '#8a5a00' }}>
+          Configure seu PIN antes de compartilhar o app com a funcionária.
+        </p>
+      )}
+
+      {modalPin && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}>
+          <form onSubmit={confirmarPin} style={{ background: '#fff', padding: 28, borderRadius: 8, minWidth: 300, display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <h2 style={{ margin: 0 }}>{modalPin === 'configurar' ? 'Configurar PIN da proprietária' : 'Acesso da proprietária'}</h2>
+            <p style={{ margin: 0 }}>
+              {modalPin === 'configurar'
+                ? 'Crie um PIN numérico de 6 dígitos antes de compartilhar o app com a funcionária.'
+                : 'Digite seu PIN para mostrar os valores do caixa.'}
+            </p>
+            <input
+              type="password"
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              maxLength={6}
+              autoComplete="new-password"
+              aria-label="PIN da proprietária"
+              value={pinDigitado}
+              onChange={e => setPinDigitado(e.target.value.replace(/\D/g, ''))}
+              placeholder="PIN de 6 dígitos"
+              required
+              style={{ padding: 10, fontSize: 18, borderRadius: 4, border: '1px solid #ccc' }}
+            />
+            {erroPin && <p role="alert" style={{ color: '#c62828', margin: 0 }}>{erroPin}</p>}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button type="button" onClick={() => setModalPin(null)} style={{ padding: '10px 16px', background: '#757575', color: '#fff' }}>Cancelar</button>
+              <button type="submit" style={{ padding: '10px 16px', background: '#4caf50', color: '#fff' }}>
+                {modalPin === 'configurar' ? 'Salvar PIN' : 'Desbloquear'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       
       {/* Cards de Metas */}
+      {modoProprietaria && (
       <div style={{ display: 'flex', gap: 20, justifyContent: 'center', flexWrap: 'wrap', marginBottom: 40, marginTop: 32 }}>
         {/* Card Meta Diária */}
         <div style={{ 
@@ -773,6 +864,7 @@ const Caixa: React.FC = () => {
           )}
         </div>
       </div>
+      )}
 
       {/* Botões de Ação */}
       <div style={{ 
@@ -798,12 +890,14 @@ const Caixa: React.FC = () => {
         >
           Saída
         </button>
-        <button
-          style={{ padding: '12px 32px', fontSize: 18, background: '#2196F3', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' }}
-          onClick={abrirModalAjusteMetas}
-        >
-          Ajustar Metas
-        </button>
+        {modoProprietaria && (
+          <button
+            style={{ padding: '12px 32px', fontSize: 18, background: '#2196F3', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' }}
+            onClick={abrirModalAjusteMetas}
+          >
+            Ajustar Metas
+          </button>
+        )}
         </div>
       </div>
 
@@ -819,7 +913,7 @@ const Caixa: React.FC = () => {
                   <th style={{ border: '1px solid #ccc', padding: 8 }}>Serviço</th>
                   <th style={{ border: '1px solid #ccc', padding: 8 }}>Valor</th>
                   <th style={{ border: '1px solid #ccc', padding: 8 }}>Forma de Pagamento</th>
-                  <th style={{ border: '1px solid #ccc', padding: 8 }}>Ações</th>
+                  {modoProprietaria && <th style={{ border: '1px solid #ccc', padding: 8 }}>Ações</th>}
                 </tr>
               </thead>
               <tbody>
@@ -832,20 +926,22 @@ const Caixa: React.FC = () => {
                       R$ {(parseFloat(item.valor) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                     </td>
                     <td style={{ border: '1px solid #ccc', padding: 8, textAlign: 'center' }}>{item.formaPagamento}</td>
-                    <td style={{ border: '1px solid #ccc', padding: 8, textAlign: 'center' }}>
-                      <button
-                        onClick={() => handleEditarEntrada(idx)}
-                        style={{ padding: '6px 12px', fontSize: 14, background: '#2196f3', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', marginRight: 8 }}
-                      >
-                        Editar
-                      </button>
-                      <button
-                        onClick={() => handleExcluirEntrada(idx)}
-                        style={{ padding: '6px 12px', fontSize: 14, background: '#f44336', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' }}
-                      >
-                        Excluir
-                      </button>
-                    </td>
+                    {modoProprietaria && (
+                      <td style={{ border: '1px solid #ccc', padding: 8, textAlign: 'center' }}>
+                        <button
+                          onClick={() => handleEditarEntrada(idx)}
+                          style={{ padding: '6px 12px', fontSize: 14, background: '#2196f3', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', marginRight: 8 }}
+                        >
+                          Editar
+                        </button>
+                        <button
+                          onClick={() => handleExcluirEntrada(idx)}
+                          style={{ padding: '6px 12px', fontSize: 14, background: '#f44336', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' }}
+                        >
+                          Excluir
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -863,7 +959,7 @@ const Caixa: React.FC = () => {
                   <th style={{ border: '1px solid #ccc', padding: 8 }}>Nome</th>
                   <th style={{ border: '1px solid #ccc', padding: 8 }}>Valor</th>
                   <th style={{ border: '1px solid #ccc', padding: 8 }}>Forma de Pagamento</th>
-                  <th style={{ border: '1px solid #ccc', padding: 8 }}>Ações</th>
+                  {modoProprietaria && <th style={{ border: '1px solid #ccc', padding: 8 }}>Ações</th>}
                 </tr>
               </thead>
               <tbody>
@@ -875,20 +971,22 @@ const Caixa: React.FC = () => {
                       R$ {(parseFloat(item.valor) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                     </td>
                     <td style={{ border: '1px solid #ccc', padding: 8, textAlign: 'center' }}>{item.formaPagamento}</td>
-                    <td style={{ border: '1px solid #ccc', padding: 8, textAlign: 'center' }}>
-                      <button
-                        onClick={() => handleEditarSaida(idx)}
-                        style={{ padding: '6px 12px', fontSize: 14, background: '#2196f3', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', marginRight: 8 }}
-                      >
-                        Editar
-                      </button>
-                      <button
-                        onClick={() => handleExcluirSaida(idx)}
-                        style={{ padding: '6px 12px', fontSize: 14, background: '#f44336', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' }}
-                      >
-                        Excluir
-                      </button>
-                    </td>
+                    {modoProprietaria && (
+                      <td style={{ border: '1px solid #ccc', padding: 8, textAlign: 'center' }}>
+                        <button
+                          onClick={() => handleEditarSaida(idx)}
+                          style={{ padding: '6px 12px', fontSize: 14, background: '#2196f3', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer', marginRight: 8 }}
+                        >
+                          Editar
+                        </button>
+                        <button
+                          onClick={() => handleExcluirSaida(idx)}
+                          style={{ padding: '6px 12px', fontSize: 14, background: '#f44336', color: '#fff', border: 'none', borderRadius: 4, cursor: 'pointer' }}
+                        >
+                          Excluir
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -896,7 +994,7 @@ const Caixa: React.FC = () => {
           </div>
         )}
 
-        {(entradas.length > 0 || saidas.length > 0) && (
+        {modoProprietaria && (entradas.length > 0 || saidas.length > 0) && (
           <div style={{ marginTop: 40, display: 'flex', justifyContent: 'center' }}>
             <table style={{ borderCollapse: 'collapse', minWidth: 600, fontWeight: 'bold', fontSize: 20, boxShadow: '0 2px 12px rgba(0,0,0,0.08)' }}>
               <tbody>
@@ -918,7 +1016,7 @@ const Caixa: React.FC = () => {
       </React.Fragment>
 
       {/* Área de Gerenciamento de Dados */}
-      <div style={{
+      {modoProprietaria && <div style={{
         marginTop: 48,
         marginBottom: 24,
         display: 'flex',
@@ -954,7 +1052,7 @@ const Caixa: React.FC = () => {
             </button>
           </div>
         </div>
-      </div>
+      </div>}
 
 
       {/* Formulário de Entrada como popup */}
